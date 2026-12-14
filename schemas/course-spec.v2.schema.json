@@ -1,0 +1,115 @@
+{
+  "$ref": "#/definitions/COURSE-SPEC",
+  "definitions": {
+    "COURSE-SPEC": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "2.0"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hub": {
+          "type": "string",
+          "minLength": 1,
+          "default": "hub"
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "official",
+            "community",
+            "personal"
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "beginner",
+            "intermediate",
+            "advanced"
+          ]
+        },
+        "estimated_hours": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "locale": {
+          "type": "string",
+          "minLength": 1,
+          "default": "auto"
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/definitions/COURSE-SPEC/properties/id"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "prerequisites": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/COURSE-SPEC/properties/id"
+                },
+                "default": []
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^sources\\/[a-z0-9]+(?:-[a-z0-9]+)*$"
+              },
+              "verification": {
+                "type": "object",
+                "properties": {
+                  "pass_score": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "default": 0.8
+                  },
+                  "min_questions": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 8
+                  }
+                },
+                "additionalProperties": false,
+                "default": {}
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "title",
+        "modules"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

@@ -22,14 +22,18 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
-    "schema:generate": "tsx scripts/generate-course-schema.ts",
+    "schema:generate": "tsx scripts/generate-course-schema.ts && tsx scripts/generate-learning-schema.ts",
     "ci:publish": "pnpm publish -r --access public --no-git-checks"
   },
   "dependencies": {
     "@clack/prompts": "^0.11.0",
+    "@joplin/turndown-plugin-gfm": "^1.0.71",
+    "@mozilla/readability": "^0.6.0",
     "commander": "^14.0.2",
     "gray-matter": "^4.0.3",
+    "linkedom": "^0.18.15",
     "picocolors": "^1.1.1",
+    "turndown": "^7.2.5",
     "yaml": "^2.8.1",
     "zod": "^3.25.76",
     "zod-to-json-schema": "^3.24.6"
@@ -38,10 +42,11 @@
     "@changesets/cli": "^2.29.8",
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",
+    "@types/turndown": "^5.0.6",
     "eslint": "^9.39.1",
     "prettier": "^3.6.2",
-    "tsx": "^4.20.6",
     "tsup": "^8.5.1",
+    "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.47.0",
     "vitest": "^4.0.14"

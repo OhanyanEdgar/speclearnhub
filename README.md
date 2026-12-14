@@ -128,6 +128,39 @@ The `speclearn` CLI is a deterministic, zero-LLM compiler, course manager, and t
 
 ---
 
+## Source-Based Learning (fork, Phase 1)
+
+This fork adds a second way to learn: from written sources (posts, articles, course modules) on any subject. It runs in its own learning repository, beside the code-course features above, which still work. A repository holds either code courses or learning paths, never both. The plan is in [`FORK-GUIDE.md`](FORK-GUIDE.md).
+
+Each source goes through six steps. A source counts as learned only when its locked quiz is passed and its takeaways are accepted.
+
+| Step | Agent command | CLI it calls |
+| :--- | :--- | :--- |
+| Plan a path | `/slx:propose <goal>` | `speclearn validate`, `speclearn lint` |
+| 1. Ingest | `/slx:ingest <url-or-file>` | `speclearn source add <url-or-file> --course <id>` |
+| Pre-test (optional) | `/slx:pretest <module>` | `speclearn quiz lock <module> --pretest`, `speclearn quiz run <module> --pretest` |
+| 2. Read | `/slx:start <module>`, `/slx:explain <quote>` | `speclearn start <module>`, `speclearn annotate <module> --quote <text>` |
+| 3. Confirm | `/slx:read` | `speclearn read <module> --confirm` |
+| 4. Test | `/slx:verify` | `speclearn quiz lock <module>`, `speclearn quiz run <module>` |
+| 5. Collect | `/slx:collect` | `speclearn hub propose <module>`, `speclearn hub accept <id>`, `speclearn hub reject <id>` |
+| 6. Hub | `/slx:map <subject>`, `/slx:status` | `speclearn hub map <subject>`, `speclearn status` |
+
+```bash
+mkdir learning && cd learning && git init
+npx speclearn init --learning --agents claude
+npx speclearn source add https://example.com/article --course personal-finance-basics
+```
+
+- **Source mode: one folder per source.** `.speclearn/sources/<source-id>/` holds the private copy in numbered passages (`[p1]`, `[p2]`, ...), metadata, highlights, the quiz and proposed records. It is ignored by git. The mentor writes only there.
+- **Hub mode: one knowledge base.** `hub/` holds accepted takeaways, terms, facts, authors and source cards, one per file, plus a generated `INDEX.md` and one Mermaid mind map per subject. It is tracked by git. Only `speclearn hub accept` writes a record.
+- **Locked quiz.** The mentor writes `quiz.yaml`; `speclearn quiz lock` checks that every question quotes the source and records the file's hash before the learner sees it. `speclearn quiz run` grades exact questions with no LLM: interactively in a terminal, or with `--print` to show the question paper and `--answers <file>` to grade collected answers. A faulty question is retired with `speclearn quiz retire <question-id> --reason <text>`.
+- **Audit.** `speclearn verify --all` re-checks quiz and source hashes, result signatures and the Hub's generated files.
+- **Schema.** Learning paths use COURSE-SPEC 2.0: [`schemas/course-spec.v2.schema.json`](schemas/course-spec.v2.schema.json).
+
+Web pages are turned into Markdown by the CLI. PDF files are not supported yet: save the text as Markdown and ingest that file.
+
+---
+
 ## The `COURSE-SPEC` Standard
 
 Courses are declared as hybrid Markdown documents (`.course.md` with YAML frontmatter) or pure YAML files (`.course.yaml`), validated against [`schemas/course-spec.v1.schema.json`](schemas/course-spec.v1.schema.json).

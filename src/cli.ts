@@ -21,7 +21,7 @@ import {
   resolveCourseSelector,
 } from "./lint/static.js";
 import { checkInitialFailures } from "./lint/live.js";
-import type { LintDiagnostic } from "./lint/types.js";
+import type { CourseLintResult, LintDiagnostic } from "./lint/types.js";
 import {
   CourseSelectionRequiredError,
   createEmptyProgress,
@@ -34,6 +34,20 @@ import { startCourse, type StartOptions } from "./sandbox/start.js";
 import { CourseCollisionError } from "./sandbox/collisions.js";
 import { skipModule } from "./sandbox/skip.js";
 import { verifyAllModules, verifyInitialFailure, verifyModule } from "./commands/verify.js";
+import {
+  isLearningCourseFile,
+  isLearningRepository,
+  lintLearningFile,
+  registerLearningCommands,
+  runLearningInit,
+  runLearningList,
+  runLearningSkip,
+  runLearningStart,
+  runLearningStatus,
+  runLearningVerify,
+  startRoute,
+  validateLearningCourse,
+} from "./learning/cli.js";
 
 export const VERSION = "0.1.0";
 
@@ -94,6 +108,10 @@ export function createCli(): Command {
     .description("Validate a COURSE-SPEC Markdown or YAML file")
     .argument("<path>", "path to a .course.md, .md, .course.yaml, or .yml file")
     .action(async (path: string) => {
+      if (await isLearningCourseFile(path)) {
+        await validateLearningCourse(path);
+        return;
+      }
       try {
         const course = await loadSpec(path);
         clack.outro(
@@ -120,7 +138,8 @@ export function createCli(): Command {
     .description("Initialize SpecLearn in the current project")
     .option("--agents <agents>", "comma-separated agents: claude,copilot,antigravity,cursor,generic")
     .option("--yes", "accept the selected agents without prompting")
-    .action(async (options: { agents?: string; yes?: boolean }) => {
+    .option("--learning", "set up a repository for source-based learning (Source folders and a Hub)")
+    .action(async (options: { agents?: string; yes?: boolean; learning?: boolean }) => {
       try {
         const isInteractive = Boolean(process.stdin.isTTY && !options.yes);
         if (isInteractive) {
@@ -168,8 +187,12 @@ export function createCli(): Command {
           spinner.start("Setting up skills and guardrails...");
         }
 
-        await initializeWorkspace({ projectRoot: process.cwd(), agents: agentIds });
-        await createEmptyProgress(process.cwd());
+        if (options.learning) {
+          await runLearningInit(agentIds);
+        } else {
+          await initializeWorkspace({ projectRoot: process.cwd(), agents: agentIds });
+          await createEmptyProgress(process.cwd());
+        }
 
         if (spinner) {
           spinner.stop(
@@ -179,7 +202,13 @@ export function createCli(): Command {
           );
         }
 
-        clack.outro(pc.green("SpecLearn workspace initialized"));
+        clack.outro(
+          pc.green(
+            options.learning
+              ? "SpecLearn learning repository initialized"
+              : "SpecLearn workspace initialized",
+          ),
+        );
       } catch (error) {
         clack.log.error(pc.red(error instanceof Error ? error.message : String(error)));
         process.exitCode = 1;
@@ -264,6 +293,10 @@ export function createCli(): Command {
     .command("list")
     .description("List installed courses and their progress")
     .action(async () => {
+      if (await isLearningRepository(process.cwd())) {
+        await runLearningList();
+        return;
+      }
       try {
         const courses = await listCourses(process.cwd());
         if (courses.length === 0) {
@@ -305,12 +338,23 @@ export function createCli(): Command {
     ) => {
       try {
         const selection = await resolveCourseSelector(process.cwd(), selector);
-        const results = await Promise.all(
-          selection.files.map((file) => lintCourseFile(process.cwd(), file)),
+        const learningFiles = new Set<string>();
+        for (const file of selection.files) {
+          if (await isLearningCourseFile(file)) learningFiles.add(file);
+        }
+        const results: CourseLintResult[] = await Promise.all(
+          selection.files.map((file) =>
+            learningFiles.has(file)
+              ? lintLearningFile(process.cwd(), file)
+              : lintCourseFile(process.cwd(), file),
+          ),
+        );
+        const learningResults = new Set(
+          results.filter((_result, index) => learningFiles.has(selection.files[index]!)),
         );
         if (options.checkTests && !selection.error) {
           for (const result of results) {
-            if (!result.courseId) continue;
+            if (!result.courseId || learningResults.has(result)) continue;
             const live = await checkInitialFailures(process.cwd(), result.courseFile);
             result.baselineChecks = live.checks;
             result.diagnostics.push(...live.diagnostics);
@@ -393,7 +437,7 @@ export function createCli(): Command {
   program
     .command("start")
     .description("Start a COURSE-SPEC in sandbox or workspace mode")
-    .argument("<course-id-or-path>", "course ID or path to a COURSE-SPEC file")
+    .argument("<course-id-or-path>", "course ID or path to a COURSE-SPEC file; in a learning repository, a module ID")
     .option("--workspace", "run in workspace mode — guide edits in real project files (overrides course setting)")
     .option("--sandbox", "run in sandbox mode — isolated branch or directory (overrides course setting)")
     .option("--chaos", "run in chaos mode — work directly in shared project files")
@@ -401,6 +445,7 @@ export function createCli(): Command {
     .option("--continue-on-branch", "continue on this branch when colliding course targets are disjoint")
     .option("--intro", "show the course introduction for this start")
     .option("--no-intro", "skip the course introduction for this start")
+    .option("--course <course-id>", "learning path of the module (source-based learning)")
     .action(async (courseSelector: string, options: {
       workspace?: boolean;
       sandbox?: boolean;
@@ -408,8 +453,16 @@ export function createCli(): Command {
       worktree?: boolean;
       continueOnBranch?: boolean;
       intro?: boolean;
+      course?: string;
     }) => {
       try {
+        if ((await startRoute(process.cwd(), courseSelector)) === "learning") {
+          if (options.workspace || options.sandbox || options.chaos || options.worktree || options.continueOnBranch) {
+            throw new Error("Mode and branch flags do not apply to a learning path: the mode follows from the command.");
+          }
+          await runLearningStart(courseSelector, { course: options.course, intro: options.intro });
+          return;
+        }
         const selectedModes = [options.workspace, options.sandbox, options.chaos].filter(Boolean).length;
         if (selectedModes > 1) {
           throw new Error("Choose only one of --workspace, --sandbox, or --chaos.");
@@ -483,6 +536,10 @@ export function createCli(): Command {
     .option("--course <course-id>", "course whose module should be skipped")
     .option("--reason <text>", "record why you are skipping this module")
     .action(async (moduleId: string, options: { reason?: string; course?: string }) => {
+      if (await isLearningRepository(process.cwd())) {
+        await runLearningSkip(moduleId, options);
+        return;
+      }
       try {
         const courseId = await selectProgressCourse(process.cwd(), options.course);
         await skipModule(process.cwd(), moduleId, options.reason, courseId);
@@ -498,6 +555,10 @@ export function createCli(): Command {
     .description("Show your current learning progress")
     .argument("[course-id]", "course whose progress should be displayed")
     .action(async (requestedCourseId?: string) => {
+      if (await isLearningRepository(process.cwd())) {
+        await runLearningStatus(requestedCourseId);
+        return;
+      }
       try {
         const courseId = await selectProgressCourse(process.cwd(), requestedCourseId);
         const state = await readProgress(process.cwd(), courseId);
@@ -521,6 +582,10 @@ export function createCli(): Command {
     .option("--baseline", "confirm module tests fail before implementation begins")
     .option("--course <course-id>", "course whose module should be verified")
     .action(async (moduleId: string | undefined, options: { all?: boolean; baseline?: boolean; course?: string }) => {
+      if (await isLearningRepository(process.cwd())) {
+        await runLearningVerify(options.baseline ? "--baseline" : moduleId, options);
+        return;
+      }
       try {
         if (options.all && options.baseline) {
           throw new Error("Choose either --all or --baseline, not both.");
@@ -597,6 +662,8 @@ export function createCli(): Command {
         process.exitCode = 1;
       }
     });
+
+  registerLearningCommands(program);
 
   return program;
 }
